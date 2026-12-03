@@ -5,15 +5,31 @@
 
 .DESCRIPTION
     Installs two services:
-      AVEVA Demo OpcuaMCP        - OPC-UA MCP server     (port 8002)
-      AVEVA Demo OpcuaSimulator  - OPC-UA simulator      (port 4841, fault API port 8092)
+      <ServicePrefix> OpcuaMCP        - OPC-UA MCP server     (port 8002)
+      <ServicePrefix> OpcuaSimulator  - OPC-UA simulator      (port 4841, fault API port 8092)
 
     NSSM must be on PATH (https://nssm.cc/download). Run as Administrator.
+
+.PARAMETER BindHost
+    Address the MCP server and the simulator's fault API listen on. Default:
+    127.0.0.1 (this machine only). Give this machine's own address when the
+    site's web-app machine connects from elsewhere (opcua-mcp#10); a wildcard
+    such as 0.0.0.0 is refused. Neither has auth of its own, so the script
+    prints firewall rules limiting who may connect: add them. The OPC-UA
+    endpoint (4841) stays on loopback.
+
+.PARAMETER ServicePrefix
+    The service names' prefix. Default: "AVEVA Agent Recon".
 
 .EXAMPLE
     # Edit the Configuration block below, then:
     .\install_services.ps1
+    .\install_services.ps1 -BindHost <MES_IP>
 #>
+param(
+    [string]$BindHost = "127.0.0.1",
+    [string]$ServicePrefix = "AVEVA Agent Recon"
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -24,6 +40,7 @@ $Root            = $PSScriptRoot
 $OpcuaPort       = "4841"
 $PublishInterval = "2"
 $FaultHttpPort   = "8092"
+$McpPort         = "8002"
 
 # -- End Configuration ----------------------------------------------------------
 
@@ -36,19 +53,27 @@ New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
 
 $exe = Join-Path $Root ".venv\Scripts\python.exe"
 
+$BindHost = $BindHost.Trim()
+if ($BindHost -in @("", "0.0.0.0", "::", "*")) {
+    Write-Error "-BindHost '$BindHost': give this machine's own address (or 127.0.0.1), not a wildcard."
+}
+$Loopback = $BindHost -in @("127.0.0.1", "localhost", "::1")
+$McpName = "$ServicePrefix OpcuaMCP"
+$SimName = "$ServicePrefix OpcuaSimulator"
+
 $Services = @(
     @{
-        Name   = "AVEVA Demo OpcuaMCP"
+        Name   = $McpName
         Args   = "server.py"
-        Env    = "FASTMCP_PORT=8002"
+        Env    = "FASTMCP_PORT=$McpPort`nOPCUA_MCP_BIND_HOST=$BindHost"
         LogOut = Join-Path $LogDir "opcua-mcp-stdout.log"
         LogErr = Join-Path $LogDir "opcua-mcp-stderr.log"
-        Desc   = "OPC-UA MCP Server - brownfield OPC-UA data access (port 8002)"
+        Desc   = "OPC-UA MCP Server - brownfield OPC-UA data access (port $McpPort)"
     },
     @{
-        Name   = "AVEVA Demo OpcuaSimulator"
+        Name   = $SimName
         Args   = "simulator.py"
-        Env    = "OPCUA_PORT=$OpcuaPort`nPUBLISH_INTERVAL=$PublishInterval`nFAULT_HTTP_PORT=$FaultHttpPort"
+        Env    = "OPCUA_PORT=$OpcuaPort`nPUBLISH_INTERVAL=$PublishInterval`nFAULT_HTTP_PORT=$FaultHttpPort`nFAULT_HTTP_BIND_HOST=$BindHost"
         LogOut = Join-Path $LogDir "opcua-simulator-stdout.log"
         LogErr = Join-Path $LogDir "opcua-simulator-stderr.log"
         Desc   = "OPC-UA Simulator - synthetic WTP data via asyncua (port $OpcuaPort), fault API (port $FaultHttpPort)"
@@ -84,7 +109,7 @@ foreach ($svc in $Services) {
 
 Write-Host "`nStarting services ..." -ForegroundColor Cyan
 # Start simulator first so data is ready when MCP server fields its first query
-foreach ($name in @("AVEVA Demo OpcuaSimulator", "AVEVA Demo OpcuaMCP")) {
+foreach ($name in @($SimName, $McpName)) {
     nssm start $name
     Start-Sleep -Milliseconds 500
     $status = (Get-Service -Name $name).Status
@@ -92,3 +117,9 @@ foreach ($name in @("AVEVA Demo OpcuaSimulator", "AVEVA Demo OpcuaMCP")) {
 }
 
 Write-Host "`nLogs: $LogDir"
+if (-not $Loopback) {
+    Write-Host ""
+    Write-Host "Listening on $BindHost ($McpPort, $FaultHttpPort), with no auth of their own. Allow only the site's machine:" -ForegroundColor Yellow
+    Write-Host "  New-NetFirewallRule -DisplayName `"$McpName`" -Direction Inbound -Protocol TCP -LocalPort $McpPort -RemoteAddress <SITE_IP> -Action Allow"
+    Write-Host "  New-NetFirewallRule -DisplayName `"$SimName fault API`" -Direction Inbound -Protocol TCP -LocalPort $FaultHttpPort -RemoteAddress <SITE_IP> -Action Allow"
+}

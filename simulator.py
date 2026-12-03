@@ -105,6 +105,10 @@ PORT     = int(os.environ.get("OPCUA_PORT", 4841))
 INTERVAL = float(os.environ.get("PUBLISH_INTERVAL", 2))
 URI      = "urn:avevawaterSimulator"
 FAULT_HTTP_PORT = int(os.environ.get("FAULT_HTTP_PORT", 8092))
+# The fault API's address. The galaxy site plugin calls it directly, so when the
+# site runs on another machine this is this machine's own address (opcua-mcp#10).
+# The OPC-UA endpoint stays on loopback: only opcua-mcp, beside it, reads it.
+FAULT_HTTP_BIND_HOST = os.environ.get("FAULT_HTTP_BIND_HOST", "").strip() or "127.0.0.1"
 
 
 # ------------------------------------------------------------------
@@ -199,8 +203,10 @@ class _FaultHandler(BaseHTTPRequestHandler):
 
 
 def _start_http_server():
-    server = HTTPServer(("127.0.0.1", FAULT_HTTP_PORT), _FaultHandler)
-    print(f"[fault-http] listening on 127.0.0.1:{FAULT_HTTP_PORT}")
+    if FAULT_HTTP_BIND_HOST in ("0.0.0.0", "::", "*"):
+        raise SystemExit(f"FAULT_HTTP_BIND_HOST={FAULT_HTTP_BIND_HOST!r}: bind this machine's own address")
+    server = HTTPServer((FAULT_HTTP_BIND_HOST, FAULT_HTTP_PORT), _FaultHandler)
+    print(f"[fault-http] listening on {FAULT_HTTP_BIND_HOST}:{FAULT_HTTP_PORT}")
     server.serve_forever()
 
 
