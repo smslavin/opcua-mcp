@@ -136,8 +136,11 @@ Copy `.env.example` to `.env` and adjust as needed.
 | Environment Variable | Default | Description |
 |---|---|---|
 | `FASTMCP_PORT` | `8002` | Port for the MCP SSE server |
+| `OPCUA_MCP_BIND_HOST` | `127.0.0.1` | Address the MCP server listens on. Set this machine's own address for a site on another machine; a wildcard (`0.0.0.0`) is refused. A request whose `Host` names any other address gets `421`. |
 | `OPCUA_PORT` | `4841` | Port for the simulator OPC-UA server (4840 is reserved on Windows) |
 | `PUBLISH_INTERVAL` | `2` | Seconds between simulator value updates |
+| `FAULT_HTTP_PORT` | `8092` | Port for the simulator's fault API, which the galaxy site plugin calls |
+| `FAULT_HTTP_BIND_HOST` | `127.0.0.1` | Address the fault API listens on; this machine's own address for a site on another machine. The OPC-UA endpoint stays on loopback. |
 | `OPCUA_ENDPOINT` | `opc.tcp://127.0.0.1:4841/avevawaterSimulator` | The OPC-UA server the MCP server and `opcua_discover.py` talk to |
 | `OPCUA_USERNAME` / `OPCUA_PASSWORD` | *(blank — anonymous)* | Credentials for `OPCUA_ENDPOINT`, if it needs them |
 | `OPCUA_NAMESPACE_URI` | *(blank — auto-detected)* | Namespace URI for discovery. When blank, the first non-standard namespace (index > 1) is used automatically. Set explicitly when a server has multiple custom namespaces. |
@@ -199,7 +202,12 @@ Installs OpcuaMCP and OpcuaSimulator as auto-start Windows services via [NSSM](h
 3. Run as Administrator:
    ```powershell
    .\install_services.ps1
+   .\install_services.ps1 -BindHost <MES_IP>   # serve a site on another machine
    ```
+
+The services are named `AVEVA Agent Recon OpcuaMCP` and `AVEVA Agent Recon OpcuaSimulator`; `-ServicePrefix` changes the prefix on both scripts. An install from before opcua-mcp#10 uses `AVEVA Demo`: remove it with `.\uninstall_services.ps1 -ServicePrefix "AVEVA Demo"`.
+
+**A site on another machine.** When the site and the aggregator run on another machine, install with `-BindHost` set to this machine's own address. The MCP server and the fault API then listen on that address only, not on loopback. Neither has auth of its own, so the script prints firewall rules (8002 and 8092) allowing only the site's machine; add them with that machine's address. Point the aggregator's backends file and the site's `OPCUA_MCP_URL` at `http://<this machine's address>:8002/sse`, and the site's `OPCUA_SIMULATOR_URL` at `http://<this machine's address>:8092`.
 
 To remove: `.\uninstall_services.ps1` (run as Administrator).  
 Logs are written to `logs\` with 10 MB rotation and automatic restart on crash.  
