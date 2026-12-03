@@ -2,7 +2,7 @@
 
 Each release is a git tag, `vX.Y.Z`. Issue numbers refer to this repo unless they name another.
 
-## Unreleased
+## 0.4.0
 
 - **Serves a site on another machine** (#10). `OPCUA_MCP_BIND_HOST` (default `127.0.0.1`) sets the address the MCP server listens on and `FAULT_HTTP_BIND_HOST` the simulator's fault API's; `install_services.ps1 -BindHost <address>` sets both. With an address other than loopback, the MCP server lets through only requests whose `Host` is that address or loopback (others get `421`), and the installer prints the firewall rules to add. A wildcard such as `0.0.0.0` is refused.
 - **Services are named `AVEVA Agent Recon …`**, not `AVEVA Demo …`. Both scripts take `-ServicePrefix`; remove an older install with `.\uninstall_services.ps1 -ServicePrefix "AVEVA Demo"` before installing.
