@@ -12,7 +12,9 @@
 
 .PARAMETER BindHost
     Address the MCP server and the simulator's fault API listen on. Default:
-    127.0.0.1 (this machine only). Give this machine's own address when the
+    the existing OpcuaMCP service's, else 127.0.0.1 (this machine only), so a
+    re-run keeps a remote install remote (#14); give 127.0.0.1 to move back
+    to loopback. Give this machine's own address when the
     site's web-app machine connects from elsewhere (opcua-mcp#10); a wildcard
     such as 0.0.0.0 is refused. Neither has auth of its own, so a remote bind
     also needs -SiteAddress, refuses to install unless Windows Firewall is on
@@ -23,7 +25,8 @@
 .PARAMETER SiteAddress
     With a remote -BindHost: the site machine's IP address (or several,
     comma-separated). The firewall rules this script creates allow only
-    these. Names, subnets and wildcards are refused.
+    these. Names, subnets and wildcards are refused. Default: the addresses
+    of the rules an earlier remote install created.
 
 .PARAMETER AcceptOpenFirewall
     With a remote -BindHost: install even though Windows Firewall is off, or
@@ -41,7 +44,7 @@
     .\install_services.ps1 -BindHost <MES_IP> -SiteAddress <SITE_IP>
 #>
 param(
-    [string]$BindHost = "127.0.0.1",
+    [string]$BindHost = "",
     [string[]]$SiteAddress = @(),
     [switch]$AcceptOpenFirewall,
     [string]$ServicePrefix = "AVEVA Agent Recon"
@@ -60,8 +63,34 @@ $McpPort         = "8002"
 
 # -- End Configuration ----------------------------------------------------------
 
+$McpName = "$ServicePrefix OpcuaMCP"
+$SimName = "$ServicePrefix OpcuaSimulator"
+
+function Get-ExistingBindHost([string]$ServiceName, [string]$ServicesKey = "HKLM:\SYSTEM\CurrentControlSet\Services") {
+    <# The bind address an earlier install gave the service, or "" if none. #>
+    $env = @((Get-ItemProperty -Path "$ServicesKey\$ServiceName\Parameters" -Name AppEnvironmentExtra -ErrorAction SilentlyContinue).AppEnvironmentExtra)
+    foreach ($line in $env) {
+        if ("$line" -match '^OPCUA_MCP_BIND_HOST=(.+)$') { return $Matches[1].Trim() }
+    }
+    ""
+}
+
+function Get-ExistingSiteAddresses([string]$Group) {
+    <# The remote addresses of the rules an earlier remote install created. #>
+    @(Get-NetFirewallRule -Group $Group -ErrorAction SilentlyContinue | Get-NetFirewallAddressFilter |
+        ForEach-Object { $_.RemoteAddress } | Select-Object -Unique)
+}
+
+# A re-run keeps the existing service's bind address (#14): without this, a
+# re-run with no -BindHost moved a remote install back to loopback, cut the
+# site off and removed its firewall rules, with no error.
 $BindHost = $BindHost.Trim()
-if ($BindHost -in @("", "0.0.0.0", "::", "*")) {
+if (-not $BindHost) {
+    $BindHost = Get-ExistingBindHost $McpName
+    if ($BindHost) { Write-Host "Keeping the existing service's bind address, $BindHost." }
+    else { $BindHost = "127.0.0.1" }
+}
+if ($BindHost -in @("0.0.0.0", "::", "*")) {
     Write-Error "-BindHost '$BindHost': give this machine's own address (or 127.0.0.1), not a wildcard."
 }
 $Loopback = $BindHost -in @("127.0.0.1", "localhost", "::1")
@@ -71,6 +100,11 @@ $Loopback = $BindHost -in @("127.0.0.1", "localhost", "::1")
 . (Join-Path $PSScriptRoot "scripts\Firewall.ps1")
 $FirewallGroup = Get-SiteFirewallGroup $ServicePrefix
 if (-not $Loopback) {
+    if ($SiteAddress.Count -eq 0) {
+        # A re-run keeps the site addresses too, from the rules it created last time.
+        $SiteAddress = @(Get-ExistingSiteAddresses $FirewallGroup)
+        if ($SiteAddress.Count -gt 0) { Write-Host "Keeping the existing firewall rules' site address(es), $($SiteAddress -join ', ')." }
+    }
     $SiteAddresses = @(ConvertTo-SiteAddresses $SiteAddress)
     Assert-FirewallBlocksByDefault -AcceptOpen:$AcceptOpenFirewall
 } elseif ($SiteAddress.Count -gt 0 -or $AcceptOpenFirewall) {
@@ -85,9 +119,6 @@ $LogDir = Join-Path $Root "logs"
 New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
 
 $exe = Join-Path $Root ".venv\Scripts\python.exe"
-
-$McpName = "$ServicePrefix OpcuaMCP"
-$SimName = "$ServicePrefix OpcuaSimulator"
 
 $Services = @(
     @{

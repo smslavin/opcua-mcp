@@ -2,6 +2,10 @@
 
 Each release is a git tag, `vX.Y.Z`. Issue numbers refer to this repo unless they name another.
 
+## Unreleased
+
+- **A re-run keeps a remote install remote** (#14). `install_services.ps1` without `-BindHost` moved the MCP server and the fault API back to loopback, cut the site off from OPC-UA and removed the firewall rules, with no error. It now keeps the existing OpcuaMCP service's bind address, as mqtt-mcp's installer does, and without `-SiteAddress` reuses the addresses of the rules the last remote install created. `-BindHost 127.0.0.1` moves an install back to loopback.
+
 ## 0.5.0
 
 - **The fault API refuses browsers** (#13). It sent `Access-Control-Allow-Origin: *` and checked nothing, so any web page that could reach port 8092 could inject faults; a `text/plain` POST needs no CORS preflight, so dropping the header alone wouldn't stop it. Only the galaxy site plugin's backend calls the API, and it sends no `Origin`. The API now refuses any request with an `Origin` (403) and any `Host` but its bind address or loopback (421), and sends no CORS headers.
