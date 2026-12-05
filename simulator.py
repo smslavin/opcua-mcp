@@ -105,7 +105,7 @@ PORT     = int(os.environ.get("OPCUA_PORT", 4841))
 INTERVAL = float(os.environ.get("PUBLISH_INTERVAL", 2))
 URI      = "urn:avevawaterSimulator"
 FAULT_HTTP_PORT = int(os.environ.get("FAULT_HTTP_PORT", 8092))
-# The fault API's address. The galaxy site plugin calls it directly, so when the
+# The fault API's address. The galaxy site plugin's backend calls it, so when the
 # site runs on another machine this is this machine's own address (opcua-mcp#10).
 # The OPC-UA endpoint stays on loopback: only opcua-mcp, beside it, reads it.
 FAULT_HTTP_BIND_HOST = os.environ.get("FAULT_HTTP_BIND_HOST", "").strip() or "127.0.0.1"
@@ -148,8 +148,36 @@ def set_fault(target: str, mode_str: str) -> bool:
 
 # ------------------------------------------------------------------
 # HTTP control plane (threaded) — mirrors graccess-mcp/simulator/mqtt_simulator.py
-# so the chat UI's fault injection panel can drive both simulators together.
+# so the site's fault panel, through the galaxy plugin's backend, drives both
+# simulators together. No browser calls it: see request_refusal.
 # ------------------------------------------------------------------
+
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def _host_name(host_header: str) -> str:
+    """The name in a Host header, without its port: '10.1.2.3:8092' -> '10.1.2.3', '[fd00::5]:8092' -> 'fd00::5'."""
+    host = host_header.strip().lower()
+    if host.startswith("["):
+        return host[1:host.find("]")] if "]" in host else ""
+    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+
+
+def request_refusal(headers, bind_host: str) -> tuple[int, str] | None:
+    """Why the fault API refuses a request, or None to serve it (#13).
+
+    Only the galaxy site plugin's backend calls this API, server to server, and
+    it sends no Origin. A browser always sends one on a POST, so a request with
+    an Origin is a web page trying to inject faults: refused, whatever the
+    origin, and no CORS header is ever sent. The Host must be the bound address
+    or loopback, as for the MCP servers, so DNS rebinding can't reach it either.
+    """
+    if headers.get("Origin") is not None:
+        return 403, "the fault API takes no browser requests: use the site's fault panel"
+    if _host_name(headers.get("Host", "")) not in _LOOPBACK_HOSTS | {bind_host.lower()}:
+        return 421, "Host is not this server's address"
+    return None
+
 
 class _FaultHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
@@ -160,18 +188,27 @@ class _FaultHandler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(body)
 
-    def do_OPTIONS(self):
-        self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.end_headers()
+    def _refused(self) -> bool:
+        refusal = request_refusal(self.headers, FAULT_HTTP_BIND_HOST)
+        if refusal:
+            # Read the body first: closing with it unread resets the connection on
+            # Windows, and the caller would see that instead of the refusal.
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+            except ValueError:
+                length = 0
+            if 0 < length <= 65536:
+                self.rfile.read(length)
+            self.close_connection = True
+            self._send_json(refusal[0], {"error": refusal[1]})
+        return refusal is not None
 
     def do_GET(self):
+        if self._refused():
+            return
         if self.path == "/status":
             self._send_json(200, get_fault_status())
         elif self.path == "/fault-modes":
@@ -186,6 +223,8 @@ class _FaultHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "not found"})
 
     def do_POST(self):
+        if self._refused():
+            return
         if self.path == "/fault":
             length = int(self.headers.get("Content-Length", 0))
             try:

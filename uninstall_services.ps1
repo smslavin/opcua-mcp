@@ -7,3 +7,7 @@ foreach ($name in @("$ServicePrefix OpcuaMCP", "$ServicePrefix OpcuaSimulator"))
     nssm remove $name confirm
     Write-Host "$name removed."
 }
+
+# Firewall rules a remote install created (#13).
+. (Join-Path $PSScriptRoot "scripts\Firewall.ps1")
+Remove-SiteFirewallRules (Get-SiteFirewallGroup $ServicePrefix)

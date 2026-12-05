@@ -2,6 +2,11 @@
 
 Each release is a git tag, `vX.Y.Z`. Issue numbers refer to this repo unless they name another.
 
+## Unreleased
+
+- **The fault API refuses browsers** (#13). It sent `Access-Control-Allow-Origin: *` and checked nothing, so any web page that could reach port 8092 could inject faults; a `text/plain` POST needs no CORS preflight, so dropping the header alone wouldn't stop it. Only the galaxy site plugin's backend calls the API, and it sends no `Origin`. The API now refuses any request with an `Origin` (403) and any `Host` but its bind address or loopback (421), and sends no CORS headers.
+- **A remote `-BindHost` now needs `-SiteAddress` and a working firewall** (#13), as in graccess-mcp (smslavin/graccess-mcp#170). Before changing anything, `install_services.ps1` stops unless Windows Firewall is on, with inbound blocked by default, for every network profile in use; `-AcceptOpenFirewall` installs anyway, with a warning, where a network firewall already admits only the site's machine. It then creates the 8002 and 8092 rules from the site's address (firewall group `<ServicePrefix> opcua-mcp`) instead of printing them, and `uninstall_services.ps1` removes them. Remote installs must add `-SiteAddress <SITE_IP>`.
+
 ## 0.4.0
 
 - **Serves a site on another machine** (#10). `OPCUA_MCP_BIND_HOST` (default `127.0.0.1`) sets the address the MCP server listens on and `FAULT_HTTP_BIND_HOST` the simulator's fault API's; `install_services.ps1 -BindHost <address>` sets both. With an address other than loopback, the MCP server lets through only requests whose `Host` is that address or loopback (others get `421`), and the installer prints the firewall rules to add. A wildcard such as `0.0.0.0` is refused.

@@ -139,7 +139,7 @@ Copy `.env.example` to `.env` and adjust as needed.
 | `OPCUA_MCP_BIND_HOST` | `127.0.0.1` | Address the MCP server listens on. Set this machine's own address for a site on another machine; a wildcard (`0.0.0.0`) is refused. A request whose `Host` names any other address gets `421`. |
 | `OPCUA_PORT` | `4841` | Port for the simulator OPC-UA server (4840 is reserved on Windows) |
 | `PUBLISH_INTERVAL` | `2` | Seconds between simulator value updates |
-| `FAULT_HTTP_PORT` | `8092` | Port for the simulator's fault API, which the galaxy site plugin calls |
+| `FAULT_HTTP_PORT` | `8092` | Port for the simulator's fault API, which the galaxy site plugin's backend calls. It refuses any request with an `Origin` (a browser) and any `Host` but its own address or loopback, and sends no CORS headers. |
 | `FAULT_HTTP_BIND_HOST` | `127.0.0.1` | Address the fault API listens on; this machine's own address for a site on another machine. The OPC-UA endpoint stays on loopback. |
 | `OPCUA_ENDPOINT` | `opc.tcp://127.0.0.1:4841/avevawaterSimulator` | The OPC-UA server the MCP server and `opcua_discover.py` talk to |
 | `OPCUA_USERNAME` / `OPCUA_PASSWORD` | *(blank — anonymous)* | Credentials for `OPCUA_ENDPOINT`, if it needs them |
@@ -202,12 +202,12 @@ Installs OpcuaMCP and OpcuaSimulator as auto-start Windows services via [NSSM](h
 3. Run as Administrator:
    ```powershell
    .\install_services.ps1
-   .\install_services.ps1 -BindHost <MES_IP>   # serve a site on another machine
+   .\install_services.ps1 -BindHost <MES_IP> -SiteAddress <SITE_IP>   # serve a site on another machine
    ```
 
 The services are named `AVEVA Agent Recon OpcuaMCP` and `AVEVA Agent Recon OpcuaSimulator`; `-ServicePrefix` changes the prefix on both scripts. An install from before opcua-mcp#10 uses `AVEVA Demo`: remove it with `.\uninstall_services.ps1 -ServicePrefix "AVEVA Demo"`.
 
-**A site on another machine.** When the site and the aggregator run on another machine, install with `-BindHost` set to this machine's own address. The MCP server and the fault API then listen on that address only, not on loopback. Neither has auth of its own, so the script prints firewall rules (8002 and 8092) allowing only the site's machine; add them with that machine's address. Point the aggregator's backends file and the site's `OPCUA_MCP_URL` at `http://<this machine's address>:8002/sse`, and the site's `OPCUA_SIMULATOR_URL` at `http://<this machine's address>:8092`.
+**A site on another machine.** When the site and the aggregator run on another machine, install with `-BindHost` set to this machine's own address. The MCP server and the fault API then listen on that address only, not on loopback. Neither has auth of its own, so `-SiteAddress` (the site machine's IP) is required. Before changing anything, the script stops unless Windows Firewall is on, with inbound blocked by default, for every network profile in use (`Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True -DefaultInboundAction Block`); where a network firewall already admits only the site's machine, `-AcceptOpenFirewall` installs anyway, with a warning. It then creates the rules for 8002 and 8092 from `-SiteAddress` only, in the firewall group `<ServicePrefix> opcua-mcp`; a re-run replaces them and `uninstall_services.ps1` removes them. Point the aggregator's backends file and the site's `OPCUA_MCP_URL` at `http://<this machine's address>:8002/sse`, and the site's `OPCUA_SIMULATOR_URL` at `http://<this machine's address>:8092`.
 
 To remove: `.\uninstall_services.ps1` (run as Administrator).  
 Logs are written to `logs\` with 10 MB rotation and automatic restart on crash.  
