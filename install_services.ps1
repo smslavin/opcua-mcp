@@ -14,9 +14,23 @@
     Address the MCP server and the simulator's fault API listen on. Default:
     127.0.0.1 (this machine only). Give this machine's own address when the
     site's web-app machine connects from elsewhere (opcua-mcp#10); a wildcard
-    such as 0.0.0.0 is refused. Neither has auth of its own, so the script
-    prints firewall rules limiting who may connect: add them. The OPC-UA
+    such as 0.0.0.0 is refused. Neither has auth of its own, so a remote bind
+    also needs -SiteAddress, refuses to install unless Windows Firewall is on
+    and blocks inbound by default for every network this machine uses, and
+    creates rules that let only the site's machine in (#13). The OPC-UA
     endpoint (4841) stays on loopback.
+
+.PARAMETER SiteAddress
+    With a remote -BindHost: the site machine's IP address (or several,
+    comma-separated). The firewall rules this script creates allow only
+    these. Names, subnets and wildcards are refused.
+
+.PARAMETER AcceptOpenFirewall
+    With a remote -BindHost: install even though Windows Firewall is off, or
+    allows inbound by default, on a network profile in use, with a warning
+    instead of stopping. Only for a machine that a network firewall already
+    keeps every machine but the site's away from. The rules are still created,
+    and take effect if Windows Firewall is turned on later.
 
 .PARAMETER ServicePrefix
     The service names' prefix. Default: "AVEVA Agent Recon".
@@ -24,10 +38,12 @@
 .EXAMPLE
     # Edit the Configuration block below, then:
     .\install_services.ps1
-    .\install_services.ps1 -BindHost <MES_IP>
+    .\install_services.ps1 -BindHost <MES_IP> -SiteAddress <SITE_IP>
 #>
 param(
     [string]$BindHost = "127.0.0.1",
+    [string[]]$SiteAddress = @(),
+    [switch]$AcceptOpenFirewall,
     [string]$ServicePrefix = "AVEVA Agent Recon"
 )
 
@@ -44,6 +60,23 @@ $McpPort         = "8002"
 
 # -- End Configuration ----------------------------------------------------------
 
+$BindHost = $BindHost.Trim()
+if ($BindHost -in @("", "0.0.0.0", "::", "*")) {
+    Write-Error "-BindHost '$BindHost': give this machine's own address (or 127.0.0.1), not a wildcard."
+}
+$Loopback = $BindHost -in @("127.0.0.1", "localhost", "::1")
+
+# A remote bind puts servers with no auth on the network: check the firewall
+# will limit them before changing anything.
+. (Join-Path $PSScriptRoot "scripts\Firewall.ps1")
+$FirewallGroup = Get-SiteFirewallGroup $ServicePrefix
+if (-not $Loopback) {
+    $SiteAddresses = @(ConvertTo-SiteAddresses $SiteAddress)
+    Assert-FirewallBlocksByDefault -AcceptOpen:$AcceptOpenFirewall
+} elseif ($SiteAddress.Count -gt 0 -or $AcceptOpenFirewall) {
+    Write-Error "-SiteAddress and -AcceptOpenFirewall only apply with a remote -BindHost (this machine's own address)."
+}
+
 if (-not (Get-Command nssm -ErrorAction SilentlyContinue)) {
     Write-Error "nssm not found on PATH. Download from https://nssm.cc/download and add to PATH."
 }
@@ -53,11 +86,6 @@ New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
 
 $exe = Join-Path $Root ".venv\Scripts\python.exe"
 
-$BindHost = $BindHost.Trim()
-if ($BindHost -in @("", "0.0.0.0", "::", "*")) {
-    Write-Error "-BindHost '$BindHost': give this machine's own address (or 127.0.0.1), not a wildcard."
-}
-$Loopback = $BindHost -in @("127.0.0.1", "localhost", "::1")
 $McpName = "$ServicePrefix OpcuaMCP"
 $SimName = "$ServicePrefix OpcuaSimulator"
 
@@ -118,8 +146,11 @@ foreach ($name in @($SimName, $McpName)) {
 
 Write-Host "`nLogs: $LogDir"
 if (-not $Loopback) {
-    Write-Host ""
-    Write-Host "Listening on $BindHost ($McpPort, $FaultHttpPort), with no auth of their own. Allow only the site's machine:" -ForegroundColor Yellow
-    Write-Host "  New-NetFirewallRule -DisplayName `"$McpName`" -Direction Inbound -Protocol TCP -LocalPort $McpPort -RemoteAddress <SITE_IP> -Action Allow"
-    Write-Host "  New-NetFirewallRule -DisplayName `"$SimName fault API`" -Direction Inbound -Protocol TCP -LocalPort $FaultHttpPort -RemoteAddress <SITE_IP> -Action Allow"
+    Write-Host "`nListening on $BindHost ($McpPort, $FaultHttpPort), with no auth of their own; only the site's machine is let in:" -ForegroundColor Yellow
+    Set-SiteFirewallRules $FirewallGroup ([ordered]@{
+        $McpName              = $McpPort
+        "$SimName fault API" = $FaultHttpPort
+    }) $SiteAddresses
+} else {
+    Remove-SiteFirewallRules $FirewallGroup   # left by an earlier remote install; nothing listens remotely now
 }
