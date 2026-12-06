@@ -57,15 +57,21 @@ function Get-OpenFirewallProfiles($Profiles, $Connections) {
     })
 }
 
-function Assert-FirewallBlocksByDefault([switch]$AcceptOpen) {
+function Assert-FirewallBlocksByDefault([switch]$AcceptOpen, $Profiles, $Connections) {
     <#
     Stop the install unless every firewall profile this machine's networks use
     is on and blocks by default. -AcceptOpen (the installer's
     -AcceptOpenFirewall) only warns: for a machine whose network firewall,
     not Windows Firewall, keeps other machines out. The rules are still
     created, so they take effect if Windows Firewall is turned on later.
+    Profiles and Connections default to this machine's; the tests pass their own.
     #>
-    $open = Get-OpenFirewallProfiles (Get-NetFirewallProfile -PolicyStore ActiveStore) (Get-NetConnectionProfile -ErrorAction SilentlyContinue)
+    if (-not $PSBoundParameters.ContainsKey('Profiles')) { $Profiles = Get-NetFirewallProfile -PolicyStore ActiveStore }
+    if (-not $PSBoundParameters.ContainsKey('Connections')) { $Connections = Get-NetConnectionProfile -ErrorAction SilentlyContinue }
+    # @(): with no open profile the function returns nothing, and with one a
+    # bare string; under StrictMode .Count fails on both, which stopped every
+    # remote install on a machine whose firewall was right (mes-mcp#181).
+    $open = @(Get-OpenFirewallProfiles $Profiles $Connections)
     if ($open.Count -eq 0) { return }
     if ($AcceptOpen) {
         Write-Warning ("-AcceptOpenFirewall: Windows Firewall doesn't limit who reaches these servers, which have no auth of their own " +
