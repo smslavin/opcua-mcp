@@ -2,6 +2,11 @@
 
 Each release is a git tag, `vX.Y.Z`. Issue numbers refer to this repo unless they name another.
 
+## Unreleased
+
+- **`install_services.ps1` takes `-Port`** for the MCP server, so graccess-mcp's installer can call it (smslavin/graccess-mcp#172) instead of defining OpcuaMCP and OpcuaSimulator itself. Without `-Port`, a re-run keeps the existing service's port, else 8002.
+- **Log lines carry timestamps.** Both services set NSSM's `AppTimestampLog`, as graccess-mcp's services do.
+
 ## 0.5.1
 
 - **A re-run keeps a remote install remote** (#14). `install_services.ps1` without `-BindHost` moved the MCP server and the fault API back to loopback, cut the site off from OPC-UA and removed the firewall rules, with no error. It now keeps the existing OpcuaMCP service's bind address, as mqtt-mcp's installer does, and without `-SiteAddress` reuses the addresses of the rules the last remote install created. `-BindHost 127.0.0.1` moves an install back to loopback.
