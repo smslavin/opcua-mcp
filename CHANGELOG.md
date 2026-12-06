@@ -2,8 +2,10 @@
 
 Each release is a git tag, `vX.Y.Z`. Issue numbers refer to this repo unless they name another.
 
-## Unreleased
+## 0.6.0
 
+- **A first install works again.** `install_services.ps1` read the existing services' settings in a way that `Set-StrictMode` turns into an error when there is no service yet, so an install on a new machine, or under a new `-ServicePrefix`, stopped before installing anything.
+- **The installer refuses to install beside an older install, or on a held port** (#19). With `AVEVA Demo OpcuaMCP` and `AVEVA Demo OpcuaSimulator` still there, it installed the `AVEVA Agent Recon` pair beside them on 8002, 4841 and 8092; the new services couldn't bind, NSSM restarted them every 60 s, and after a reboot whichever started first won. It checked nothing before installing. It now refuses, before changing anything, while either service exists under another `-ServicePrefix`, and gives the command that removes them. It also refuses while anything but the services themselves holds one of the three ports, and names the process and its service. The check, `scripts/ServiceConflicts.ps1`, is the same file in mes-mcp, graccess-mcp, mqtt-mcp, agent-chat-ui and mcp-aggregator.
 - **`install_services.ps1` takes `-Port`** for the MCP server, so graccess-mcp's installer can call it (smslavin/graccess-mcp#172) instead of defining OpcuaMCP and OpcuaSimulator itself. Without `-Port`, a re-run keeps the existing service's port, else 8002.
 - **Log lines carry timestamps.** Both services set NSSM's `AppTimestampLog`, as graccess-mcp's services do.
 
