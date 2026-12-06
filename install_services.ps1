@@ -75,8 +75,11 @@ $SimName = "$ServicePrefix OpcuaSimulator"
 
 function Get-ExistingSetting([string]$ServiceName, [string]$Key, [string]$ServicesKey = "HKLM:\SYSTEM\CurrentControlSet\Services") {
     <# A setting an earlier install gave the service, such as OPCUA_MCP_BIND_HOST, or "" if none. #>
-    $env = @((Get-ItemProperty -Path "$ServicesKey\$ServiceName\Parameters" -Name AppEnvironmentExtra -ErrorAction SilentlyContinue).AppEnvironmentExtra)
-    foreach ($line in $env) {
+    # No service yet: nothing to read. Under StrictMode, .AppEnvironmentExtra on
+    # the missing result threw, so a first install never got past here.
+    $props = Get-ItemProperty -Path "$ServicesKey\$ServiceName\Parameters" -Name AppEnvironmentExtra -ErrorAction SilentlyContinue
+    if (-not $props) { return "" }
+    foreach ($line in @($props.AppEnvironmentExtra)) {
         if ("$line" -match "^$Key=(.+)$") { return $Matches[1].Trim() }
     }
     ""
@@ -137,6 +140,22 @@ if (-not $Loopback) {
 
 if (-not (Get-Command nssm -ErrorAction SilentlyContinue)) {
     Write-Error "nssm not found on PATH. Download from https://nssm.cc/download and add to PATH."
+}
+
+# Before changing anything: refuse to install beside these services under
+# another -ServicePrefix (the old "AVEVA Demo" ones), which would hold the
+# ports whenever they run, and refuse a port anything else holds. The services'
+# own listeners are fine: they are replaced. The check is the same file in the
+# other products' installers (#19).
+. (Join-Path $PSScriptRoot "scripts\ServiceConflicts.ps1")
+$conflicts = @(Get-ServiceConflicts ([ordered]@{
+        $McpName = $McpPort
+        $SimName = @([int]$OpcuaPort, [int]$FaultHttpPort)
+    }) -ServicePrefix $ServicePrefix `
+    -Uninstall @{ "*" = '.\uninstall_services.ps1 -ServicePrefix "{0}"' } `
+    -PortHint "Stop it, or for the MCP server pick another port with -Port.")
+if ($conflicts.Count -gt 0) {
+    Write-Error ("Cannot install; fix these first:`n  - " + ($conflicts -join "`n  - "))
 }
 
 $LogDir = Join-Path $Root "logs"
