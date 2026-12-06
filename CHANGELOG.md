@@ -2,6 +2,10 @@
 
 Each release is a git tag, `vX.Y.Z`. Issue numbers refer to this repo unless they name another.
 
+## Unreleased
+
+- **A remote install no longer stops on a correctly firewalled machine.** `install_services.ps1 -BindHost` checks that Windows Firewall blocks inbound on every profile in use. When none was open, or exactly one, PowerShell failed in that check with "The property 'Count' cannot be found", so the install stopped on a machine set up as the README asks; graccess-mcp's installer runs this one on a remote install, so it stopped there too. `tests/test_firewall_script.py` runs the check in Windows PowerShell and pwsh (the same fix as smslavin/mes-mcp#181).
+
 ## 0.6.0
 
 - **A first install works again.** `install_services.ps1` read the existing services' settings in a way that `Set-StrictMode` turns into an error when there is no service yet, so an install on a new machine, or under a new `-ServicePrefix`, stopped before installing anything.
