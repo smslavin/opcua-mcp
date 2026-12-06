@@ -5,10 +5,17 @@
 
 .DESCRIPTION
     Installs two services:
-      <ServicePrefix> OpcuaMCP        - OPC-UA MCP server     (port 8002)
+      <ServicePrefix> OpcuaMCP        - OPC-UA MCP server     (port 8002, or -Port)
       <ServicePrefix> OpcuaSimulator  - OPC-UA simulator      (port 4841, fault API port 8092)
 
     NSSM must be on PATH (https://nssm.cc/download). Run as Administrator.
+
+    graccess-mcp's install_services.ps1 calls this script for these two
+    services, with its -OpcuaMcpPort, -BindHost and -SiteAddress.
+
+.PARAMETER Port
+    Port the MCP server listens on. Default: the existing OpcuaMCP service's,
+    else 8002, so a re-run keeps the port the aggregator and the site expect.
 
 .PARAMETER BindHost
     Address the MCP server and the simulator's fault API listen on. Default:
@@ -44,6 +51,7 @@
     .\install_services.ps1 -BindHost <MES_IP> -SiteAddress <SITE_IP>
 #>
 param(
+    [ValidateRange(0, 65535)][int]$Port = 0,
     [string]$BindHost = "",
     [string[]]$SiteAddress = @(),
     [switch]$AcceptOpenFirewall,
@@ -59,20 +67,24 @@ $Root            = $PSScriptRoot
 $OpcuaPort       = "4841"
 $PublishInterval = "2"
 $FaultHttpPort   = "8092"
-$McpPort         = "8002"
 
 # -- End Configuration ----------------------------------------------------------
 
 $McpName = "$ServicePrefix OpcuaMCP"
 $SimName = "$ServicePrefix OpcuaSimulator"
 
-function Get-ExistingBindHost([string]$ServiceName, [string]$ServicesKey = "HKLM:\SYSTEM\CurrentControlSet\Services") {
-    <# The bind address an earlier install gave the service, or "" if none. #>
+function Get-ExistingSetting([string]$ServiceName, [string]$Key, [string]$ServicesKey = "HKLM:\SYSTEM\CurrentControlSet\Services") {
+    <# A setting an earlier install gave the service, such as OPCUA_MCP_BIND_HOST, or "" if none. #>
     $env = @((Get-ItemProperty -Path "$ServicesKey\$ServiceName\Parameters" -Name AppEnvironmentExtra -ErrorAction SilentlyContinue).AppEnvironmentExtra)
     foreach ($line in $env) {
-        if ("$line" -match '^OPCUA_MCP_BIND_HOST=(.+)$') { return $Matches[1].Trim() }
+        if ("$line" -match "^$Key=(.+)$") { return $Matches[1].Trim() }
     }
     ""
+}
+
+function Get-ExistingBindHost([string]$ServiceName, [string]$ServicesKey = "HKLM:\SYSTEM\CurrentControlSet\Services") {
+    <# The bind address an earlier install gave the service, or "" if none. #>
+    Get-ExistingSetting $ServiceName "OPCUA_MCP_BIND_HOST" $ServicesKey
 }
 
 function Get-ExistingSiteAddresses([string]$Group) {
@@ -94,6 +106,18 @@ if ($BindHost -in @("0.0.0.0", "::", "*")) {
     Write-Error "-BindHost '$BindHost': give this machine's own address (or 127.0.0.1), not a wildcard."
 }
 $Loopback = $BindHost -in @("127.0.0.1", "localhost", "::1")
+
+# The port too, so graccess-mcp's -OpcuaMcpPort (or an earlier -Port) stays.
+$McpPort = $Port
+if ($McpPort -eq 0) {
+    $existingPort = Get-ExistingSetting $McpName "FASTMCP_PORT"
+    if ($existingPort -match '^\d+$') {
+        $McpPort = [int]$existingPort
+        Write-Host "Keeping the existing service's port, $McpPort."
+    } else {
+        $McpPort = 8002
+    }
+}
 
 # A remote bind puts servers with no auth on the network: check the firewall
 # will limit them before changing anything.
@@ -159,6 +183,7 @@ foreach ($svc in $Services) {
     nssm set $name AppStderrCreationDisposition 4
     nssm set $name AppRotateFiles 1
     nssm set $name AppRotateBytes 10485760
+    nssm set $name AppTimestampLog 1   # NSSM 2.24-101 pre-release: a timestamp on every log line
     nssm set $name AppExit Default Restart
     nssm set $name AppRestartDelay 60000
     nssm set $name Start SERVICE_AUTO_START
