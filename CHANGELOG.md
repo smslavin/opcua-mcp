@@ -2,7 +2,7 @@
 
 Each release is a git tag, `vX.Y.Z`. Issue numbers refer to this repo unless they name another.
 
-## Unreleased
+## 0.6.2
 
 - **The bind helper is one shared file** (graccess-mcp#186). graccess-mcp, mes-mcp, mqtt-mcp and opcua-mcp each kept their own copy of the code that refuses a wildcard bind and sets the Host-header guard, differing only in the setting's name, so a fix to this guard meant four separate edits. Each repo now has the same `bind.py`, byte for byte, which takes the setting's name (`OPCUA_MCP_BIND_HOST` here); a test in each repo pins its hash and fails if one copy changes alone. No behaviour change.
 
