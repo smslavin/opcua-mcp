@@ -2,6 +2,10 @@
 
 Each release is a git tag, `vX.Y.Z`. Issue numbers refer to this repo unless they name another.
 
+## Unreleased
+
+- **`install_services.ps1 -EndpointPort` moves the simulator's OPC-UA endpoint** (#29). It was fixed at 4841, so on a machine where another product's OPC-UA server holds 4841 the install stopped, with no way around it. `-EndpointPort` sets the simulator's `OPCUA_PORT` and, other than 4841, the MCP service's `OPCUA_ENDPOINT` to match; a re-run keeps the installed port. The endpoint stays on loopback. The installer warns when `.env` sets a different `OPCUA_PORT`, which the simulator would use instead. graccess-mcp passes its `-OpcuaEndpointPort` through.
+
 ## 0.7.0
 
 - **`install_services.ps1 -FaultPort` chooses the simulator's fault API port** (#26). It was fixed at 8092, so a site whose network opens only certain ports couldn't move it. `-FaultPort` sets the OpcuaSimulator service's `FAULT_HTTP_PORT` and its firewall rule; a re-run without it keeps the installed service's port, as `-Port` already did for the MCP server. graccess-mcp passes its `-OpcuaSimulatorPort` through.

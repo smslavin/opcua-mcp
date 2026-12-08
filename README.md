@@ -137,7 +137,7 @@ Copy `.env.example` to `.env` and adjust as needed.
 |---|---|---|
 | `FASTMCP_PORT` | `8002` | Port for the MCP SSE server |
 | `OPCUA_MCP_BIND_HOST` | `127.0.0.1` | Address the MCP server listens on. Set this machine's own address for a site on another machine; a wildcard (`0.0.0.0`) is refused. A request whose `Host` names any other address gets `421`. |
-| `OPCUA_PORT` | `4841` | Port for the simulator OPC-UA server (4840 is reserved on Windows) |
+| `OPCUA_PORT` | `4841` | Port for the simulator OPC-UA server (4840 is reserved on Windows). `install_services.ps1 -EndpointPort` moves it and points the MCP service's `OPCUA_ENDPOINT` at it |
 | `PUBLISH_INTERVAL` | `2` | Seconds between simulator value updates |
 | `FAULT_HTTP_PORT` | `8092` | Port for the simulator's fault API, which the galaxy site plugin's backend calls. It refuses any request with an `Origin` (a browser) and any `Host` but its own address or loopback, and sends no CORS headers. |
 | `FAULT_HTTP_BIND_HOST` | `127.0.0.1` | Address the fault API listens on; this machine's own address for a site on another machine. The OPC-UA endpoint stays on loopback. |

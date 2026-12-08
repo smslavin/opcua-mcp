@@ -41,7 +41,7 @@ def ps(request):
         load = (
             f"$ast = [Management.Automation.Language.Parser]::ParseFile('{INSTALLER}', [ref]$null, [ref]$null); "
             "$ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and "
-            "$n.Name -in 'Get-ExistingSetting', 'Resolve-Port' }, $true) | ForEach-Object { Invoke-Expression $_.Extent.Text }; "
+            "$n.Name -in 'Get-ExistingSetting', 'Resolve-Port', 'Get-McpEnvironment' }, $true) | ForEach-Object { Invoke-Expression $_.Extent.Text }; "
         )
         command = (
             f"try {{ Set-StrictMode -Version Latest; $ErrorActionPreference = 'Stop'; $Key = '{key}'; {load}{setup}"
@@ -80,3 +80,25 @@ def test_a_first_install_uses_the_default(ps):
 def test_another_setting_is_not_taken_for_the_port(ps):
     assert ps(f"Resolve-Port 0 '{SIM}' 'FAULT_HTTP_PORT' 8092 $Key 6>$null",
               {SIM: ["OPCUA_PORT=4841", "FAULT_HTTP_BIND_HOST=10.1.2.3"]}) == [8092]
+
+
+# --- -EndpointPort (#29) ---------------------------------------------------------
+
+
+def test_a_rerun_keeps_the_installed_endpoint_port(ps):
+    # Another OPC-UA server holds 4841 there: a re-run must not move back onto it.
+    assert ps(f"Resolve-Port 0 '{SIM}' 'OPCUA_PORT' 4841 $Key 6>$null",
+              {SIM: ["OPCUA_PORT=4842", "FAULT_HTTP_PORT=53005"]}) == [4842]
+
+
+def test_the_mcp_server_follows_a_moved_endpoint(ps):
+    env = ps("Get-McpEnvironment 53002 '10.1.2.3' 4842")[0].split("\n")
+    assert env == ["FASTMCP_PORT=53002", "OPCUA_MCP_BIND_HOST=10.1.2.3",
+                   "OPCUA_ENDPOINT=opc.tcp://127.0.0.1:4842/avevawaterSimulator"]
+
+
+def test_at_4841_the_service_leaves_the_endpoint_to_dotenv(ps):
+    # A brownfield .env points OPCUA_ENDPOINT at a real server; a service
+    # setting would override it.
+    env = ps("Get-McpEnvironment 8002 '127.0.0.1' 4841")[0]
+    assert "OPCUA_ENDPOINT" not in env
