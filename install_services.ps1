@@ -6,13 +6,13 @@
 .DESCRIPTION
     Installs two services:
       <ServicePrefix> OpcuaMCP        - OPC-UA MCP server     (port 8002, or -Port)
-      <ServicePrefix> OpcuaSimulator  - OPC-UA simulator      (port 4841, fault API port 8092, or -FaultPort)
+      <ServicePrefix> OpcuaSimulator  - OPC-UA simulator      (port 4841 or -EndpointPort, fault API port 8092 or -FaultPort)
 
     NSSM must be on PATH (https://nssm.cc/download). Run as Administrator.
 
     graccess-mcp's install_services.ps1 calls this script for these two
-    services, with its -OpcuaMcpPort, -OpcuaSimulatorPort, -BindHost and
-    -SiteAddress.
+    services, with its -OpcuaMcpPort, -OpcuaSimulatorPort, -OpcuaEndpointPort,
+    -BindHost and -SiteAddress.
 
 .PARAMETER Port
     Port the MCP server listens on. Default: the existing OpcuaMCP service's,
@@ -21,8 +21,15 @@
 .PARAMETER FaultPort
     Port the simulator's fault API listens on, where a network team opens only
     certain ports (#26). Sets the service and its firewall rule. Default: the
-    existing OpcuaSimulator service's, else 8092. The OPC-UA endpoint (4841)
-    stays on loopback.
+    existing OpcuaSimulator service's, else 8092. The OPC-UA endpoint stays
+    on loopback.
+
+.PARAMETER EndpointPort
+    Port of the simulator's OPC-UA endpoint, for a machine where another
+    OPC-UA server already holds 4841 (#29). It stays on loopback: only the MCP
+    server beside it reads it, so it needs no firewall rule. Other than 4841,
+    the MCP service also gets the matching OPCUA_ENDPOINT, which wins over
+    .env's. Default: the existing OpcuaSimulator service's, else 4841.
 
 .PARAMETER BindHost
     Address the MCP server and the simulator's fault API listen on. Default:
@@ -34,7 +41,7 @@
     also needs -SiteAddress, refuses to install unless Windows Firewall is on
     and blocks inbound by default for every network this machine uses, and
     creates rules that let only the site's machine in (#13). The OPC-UA
-    endpoint (4841) stays on loopback.
+    endpoint stays on loopback.
 
 .PARAMETER SiteAddress
     With a remote -BindHost: the site machine's IP address (or several,
@@ -60,6 +67,7 @@
 param(
     [ValidateRange(0, 65535)][int]$Port = 0,
     [ValidateRange(0, 65535)][int]$FaultPort = 0,
+    [ValidateRange(0, 65535)][int]$EndpointPort = 0,
     [string]$BindHost = "",
     [string[]]$SiteAddress = @(),
     [switch]$AcceptOpenFirewall,
@@ -72,7 +80,6 @@ $ErrorActionPreference = "Stop"
 # -- Configuration --------------------------------------------------------------
 
 $Root            = $PSScriptRoot
-$OpcuaPort       = "4841"
 $PublishInterval = "2"
 
 # -- End Configuration ----------------------------------------------------------
@@ -133,6 +140,26 @@ function Resolve-Port([int]$Given, [string]$ServiceName, [string]$Key, [int]$Def
 # earlier -Port and -FaultPort) stay (#26).
 $McpPort = Resolve-Port $Port $McpName "FASTMCP_PORT" 8002
 $FaultHttpPort = Resolve-Port $FaultPort $SimName "FAULT_HTTP_PORT" 8092
+$OpcuaPort = Resolve-Port $EndpointPort $SimName "OPCUA_PORT" 4841   # -EndpointPort, #29
+
+function Get-McpEnvironment([int]$McpPort, [string]$BindHost, [int]$EndpointPort) {
+    <# The MCP service's settings. Its endpoint follows a moved simulator; at
+       4841 it sets none, so .env's OPCUA_ENDPOINT (a real server, say) still applies. #>
+    $lines = @("FASTMCP_PORT=$McpPort", "OPCUA_MCP_BIND_HOST=$BindHost")
+    if ($EndpointPort -ne 4841) { $lines += "OPCUA_ENDPOINT=opc.tcp://127.0.0.1:$EndpointPort/avevawaterSimulator" }
+    $lines -join "`n"
+}
+$McpEnv = Get-McpEnvironment $McpPort $BindHost $OpcuaPort
+
+# simulator.py loads .env over its service settings: say so if it would move the endpoint back.
+$dotEnv = Join-Path $PSScriptRoot ".env"
+if (Test-Path $dotEnv) {
+    foreach ($line in Get-Content $dotEnv) {
+        if ($line -match '^\s*OPCUA_PORT\s*=\s*(\d+)' -and [int]$Matches[1] -ne $OpcuaPort) {
+            Write-Warning "$dotEnv sets OPCUA_PORT=$($Matches[1]), which the simulator uses over this install's $OpcuaPort. Remove it from .env."
+        }
+    }
+}
 
 # A remote bind puts servers with no auth on the network: check the firewall
 # will limit them before changing anything.
@@ -165,7 +192,7 @@ $conflicts = @(Get-ServiceConflicts ([ordered]@{
         $SimName = @([int]$OpcuaPort, [int]$FaultHttpPort)
     }) -ServicePrefix $ServicePrefix `
     -Uninstall @{ "*" = '.\uninstall_services.ps1 -ServicePrefix "{0}"' } `
-    -PortHint "Stop it, or pick another port with -Port (the MCP server) or -FaultPort (the fault API).")
+    -PortHint "Stop it, or pick another port with -Port (the MCP server), -FaultPort (the fault API) or -EndpointPort (the simulator's OPC-UA endpoint).")
 if ($conflicts.Count -gt 0) {
     Write-Error ("Cannot install; fix these first:`n  - " + ($conflicts -join "`n  - "))
 }
@@ -179,7 +206,7 @@ $Services = @(
     @{
         Name   = $McpName
         Args   = "server.py"
-        Env    = "FASTMCP_PORT=$McpPort`nOPCUA_MCP_BIND_HOST=$BindHost"
+        Env    = $McpEnv
         LogOut = Join-Path $LogDir "opcua-mcp-stdout.log"
         LogErr = Join-Path $LogDir "opcua-mcp-stderr.log"
         Desc   = "OPC-UA MCP Server - brownfield OPC-UA data access (port $McpPort)"
