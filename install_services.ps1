@@ -6,16 +6,23 @@
 .DESCRIPTION
     Installs two services:
       <ServicePrefix> OpcuaMCP        - OPC-UA MCP server     (port 8002, or -Port)
-      <ServicePrefix> OpcuaSimulator  - OPC-UA simulator      (port 4841, fault API port 8092)
+      <ServicePrefix> OpcuaSimulator  - OPC-UA simulator      (port 4841, fault API port 8092, or -FaultPort)
 
     NSSM must be on PATH (https://nssm.cc/download). Run as Administrator.
 
     graccess-mcp's install_services.ps1 calls this script for these two
-    services, with its -OpcuaMcpPort, -BindHost and -SiteAddress.
+    services, with its -OpcuaMcpPort, -OpcuaSimulatorPort, -BindHost and
+    -SiteAddress.
 
 .PARAMETER Port
     Port the MCP server listens on. Default: the existing OpcuaMCP service's,
     else 8002, so a re-run keeps the port the aggregator and the site expect.
+
+.PARAMETER FaultPort
+    Port the simulator's fault API listens on, where a network team opens only
+    certain ports (#26). Sets the service and its firewall rule. Default: the
+    existing OpcuaSimulator service's, else 8092. The OPC-UA endpoint (4841)
+    stays on loopback.
 
 .PARAMETER BindHost
     Address the MCP server and the simulator's fault API listen on. Default:
@@ -52,6 +59,7 @@
 #>
 param(
     [ValidateRange(0, 65535)][int]$Port = 0,
+    [ValidateRange(0, 65535)][int]$FaultPort = 0,
     [string]$BindHost = "",
     [string[]]$SiteAddress = @(),
     [switch]$AcceptOpenFirewall,
@@ -66,7 +74,6 @@ $ErrorActionPreference = "Stop"
 $Root            = $PSScriptRoot
 $OpcuaPort       = "4841"
 $PublishInterval = "2"
-$FaultHttpPort   = "8092"
 
 # -- End Configuration ----------------------------------------------------------
 
@@ -110,17 +117,22 @@ if ($BindHost -in @("0.0.0.0", "::", "*")) {
 }
 $Loopback = $BindHost -in @("127.0.0.1", "localhost", "::1")
 
-# The port too, so graccess-mcp's -OpcuaMcpPort (or an earlier -Port) stays.
-$McpPort = $Port
-if ($McpPort -eq 0) {
-    $existingPort = Get-ExistingSetting $McpName "FASTMCP_PORT"
-    if ($existingPort -match '^\d+$') {
-        $McpPort = [int]$existingPort
-        Write-Host "Keeping the existing service's port, $McpPort."
-    } else {
-        $McpPort = 8002
+function Resolve-Port([int]$Given, [string]$ServiceName, [string]$Key, [int]$Default,
+                      [string]$ServicesKey = "HKLM:\SYSTEM\CurrentControlSet\Services") {
+    <# The given port, else the one an earlier install gave the service, else the default. #>
+    if ($Given -ne 0) { return $Given }
+    $existing = Get-ExistingSetting $ServiceName $Key $ServicesKey
+    if ($existing -match '^\d+$') {
+        Write-Host "Keeping $ServiceName's port, $existing."
+        return [int]$existing
     }
+    $Default
 }
+
+# The ports too, so graccess-mcp's -OpcuaMcpPort and -OpcuaSimulatorPort (or an
+# earlier -Port and -FaultPort) stay (#26).
+$McpPort = Resolve-Port $Port $McpName "FASTMCP_PORT" 8002
+$FaultHttpPort = Resolve-Port $FaultPort $SimName "FAULT_HTTP_PORT" 8092
 
 # A remote bind puts servers with no auth on the network: check the firewall
 # will limit them before changing anything.
@@ -153,7 +165,7 @@ $conflicts = @(Get-ServiceConflicts ([ordered]@{
         $SimName = @([int]$OpcuaPort, [int]$FaultHttpPort)
     }) -ServicePrefix $ServicePrefix `
     -Uninstall @{ "*" = '.\uninstall_services.ps1 -ServicePrefix "{0}"' } `
-    -PortHint "Stop it, or for the MCP server pick another port with -Port.")
+    -PortHint "Stop it, or pick another port with -Port (the MCP server) or -FaultPort (the fault API).")
 if ($conflicts.Count -gt 0) {
     Write-Error ("Cannot install; fix these first:`n  - " + ($conflicts -join "`n  - "))
 }
