@@ -2,6 +2,10 @@
 
 Each release is a git tag, `vX.Y.Z`. Issue numbers refer to this repo unless they name another.
 
+## Unreleased
+
+- **`install_services.ps1 -FaultPort` chooses the simulator's fault API port** (#26). It was fixed at 8092, so a site whose network opens only certain ports couldn't move it. `-FaultPort` sets the OpcuaSimulator service's `FAULT_HTTP_PORT` and its firewall rule; a re-run without it keeps the installed service's port, as `-Port` already did for the MCP server. graccess-mcp passes its `-OpcuaSimulatorPort` through.
+
 ## 0.6.2
 
 - **The bind helper is one shared file** (graccess-mcp#186). graccess-mcp, mes-mcp, mqtt-mcp and opcua-mcp each kept their own copy of the code that refuses a wildcard bind and sets the Host-header guard, differing only in the setting's name, so a fix to this guard meant four separate edits. Each repo now has the same `bind.py`, byte for byte, which takes the setting's name (`OPCUA_MCP_BIND_HOST` here); a test in each repo pins its hash and fails if one copy changes alone. No behaviour change.
