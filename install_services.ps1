@@ -57,7 +57,7 @@
     and take effect if Windows Firewall is turned on later.
 
 .PARAMETER ServicePrefix
-    The service names' prefix. Default: "AVEVA Agent Recon".
+    The service names' prefix. Default: the AGENT_RECON_SERVICE_PREFIX environment variable, else "AVEVA Agent Recon".
 
 .EXAMPLE
     # Edit the Configuration block below, then:
@@ -71,7 +71,7 @@ param(
     [string]$BindHost = "",
     [string[]]$SiteAddress = @(),
     [switch]$AcceptOpenFirewall,
-    [string]$ServicePrefix = "AVEVA Agent Recon"
+    [string]$ServicePrefix = $(if ($env:AGENT_RECON_SERVICE_PREFIX) { $env:AGENT_RECON_SERVICE_PREFIX } else { "AVEVA Agent Recon" })
 )
 
 Set-StrictMode -Version Latest
