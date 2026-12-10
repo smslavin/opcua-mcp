@@ -2,6 +2,10 @@
 
 Each release is a git tag, `vX.Y.Z`. Issue numbers refer to this repo unless they name another.
 
+## Unreleased
+
+- **`AGENT_RECON_SERVICE_PREFIX` sets the default service prefix** (smslavin/mcp-aggregator#30). The `-ServicePrefix` default, `"AVEVA Agent Recon"`, was written into every installer and uninstaller across six repos, so a site with another prefix had to pass it to each one. They now read the machine environment variable `AGENT_RECON_SERVICE_PREFIX` first; unset, nothing changes, and `-ServicePrefix` still wins over it.
+
 ## 0.8.0
 
 - **`install_services.ps1 -EndpointPort` moves the simulator's OPC-UA endpoint** (#29). It was fixed at 4841, so on a machine where another product's OPC-UA server holds 4841 the install stopped, with no way around it. `-EndpointPort` sets the simulator's `OPCUA_PORT` and, other than 4841, the MCP service's `OPCUA_ENDPOINT` to match; a re-run keeps the installed port. The endpoint stays on loopback. The installer warns when `.env` sets a different `OPCUA_PORT`, which the simulator would use instead. graccess-mcp passes its `-OpcuaEndpointPort` through.
