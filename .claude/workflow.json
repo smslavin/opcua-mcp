@@ -1,0 +1,11 @@
+{
+  "protected": [
+    { "path": ".venv/*", "reason": "the venv the OpcuaMCP and OpcuaSimulator services run from. Change requirements.txt and reinstall instead." },
+    { "path": ".venv-verify/*", "reason": "the verify venv. Change requirements-dev.txt and run scripts/verify.sh --setup instead." },
+    { "path": "logs/*", "reason": "service output (NSSM)." },
+    { "path": "opcua_discovery.json", "reason": "output of opcua_discover.py. Change the script and run it again instead." }
+  ],
+  "tests": ["tests/*"],
+  "format": {},
+  "format_skip": []
+}
